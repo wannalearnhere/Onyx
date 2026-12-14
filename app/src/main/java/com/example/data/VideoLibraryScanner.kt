@@ -245,12 +245,15 @@ class VideoLibraryScanner(
                     if (OnyxVaultHeaderLock.isVaultPath(path) || path in vaultHiddenUris) continue
                     val mime = cursor.getString(mimeCol) ?: "video/mp4"
 
+                    val metadata = tmdbClient.fetchVideoDetails(title)
                     val saved = prefs.getVideoProgress(uriString)
                     results.add(
                         VideoItem(
                             id = id,
                             uri = uri,
                             title = title,
+                            plotSummary = metadata.first,
+                            posterurl = metadata.second,
                             displayName = displayName,
                             durationMs = durationMs,
                             sizeBytes = sizeBytes,
