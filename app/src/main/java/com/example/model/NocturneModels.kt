@@ -1202,6 +1202,8 @@ data class VideoItem(
     val bucketName: String,
     val path: String,
     val mimeType: String = "video/mp4",
+    val plotsummary: String = null,
+    val posterUrl: = null,
     val lastPositionMs: Long = 0L,
     val watchCount: Int = 0,
     val lastPlayedTimestamp: Long = 0L,
