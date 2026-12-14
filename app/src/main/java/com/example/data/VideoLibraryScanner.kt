@@ -152,6 +152,8 @@ class VideoLibraryScanner(
     private val context: Context,
     private val prefs: NocturnePrefs
 ) {
+    
+    private val tmdbClient = TmdbClient(31a693d1d356504a8b0d3ea6ce7d76c9)
     suspend fun scanFullLibrary(): List<VideoItem> = withContext(Dispatchers.IO) {
         val results = mutableListOf<VideoItem>()
         val globalSettings = prefs.globalSettings
@@ -245,7 +247,6 @@ class VideoLibraryScanner(
                     if (OnyxVaultHeaderLock.isVaultPath(path) || path in vaultHiddenUris) continue
                     val mime = cursor.getString(mimeCol) ?: "video/mp4"
 
-                    private val tmdbClient = TmdbClient(31a693d1d356504a8b0d3ea6ce7d76c9)
                     val metadata = tmdbClient.fetchVideoDetails(title)
                     val saved = prefs.getVideoProgress(uriString)
                     results.add(
