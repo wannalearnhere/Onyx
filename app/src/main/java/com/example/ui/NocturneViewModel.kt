@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.ActivePlayerSessionSnapshot
 import com.example.data.BackupExportResult
 import com.example.data.BackupRestoreResult
@@ -39,6 +40,9 @@ import com.example.data.NocturnePrefs
 import com.example.data.OnyxVaultHeaderLock
 import com.example.data.ParsedOnyxBackup
 import com.example.data.SavedVideoProgress
+import com.example.data.TmdbClient
+import com.example.data.TmdbMetadataCache
+import com.example.data.TmdbMetadataRepository
 import com.example.data.VideoLibraryScanner
 import com.example.model.AspectRatioMode
 import com.example.model.BackgroundPipBehavior
@@ -63,6 +67,7 @@ import com.example.model.SortField
 import com.example.model.SortOrder
 import com.example.model.StreamQualityOption
 import com.example.model.SubtitleCustomization
+import com.example.model.TmdbMetadata
 import com.example.model.VaultMediaEntry
 import com.example.model.VideoBookmark
 import com.example.model.VideoDisplaySettings
@@ -415,6 +420,11 @@ class NocturneViewModel @JvmOverloads constructor(
     val prefs = NocturnePrefs(application)
     val onlineSubtitleManager = OnlineSubtitleManager(application, prefs)
     private val scanner = VideoLibraryScanner(application, prefs)
+    private val tmdbMetadataRepository = TmdbMetadataRepository(
+        client = TmdbClient(BuildConfig.TMDB_API_KEY),
+        cache = TmdbMetadataCache(application),
+        isEnabled = { prefs.tmdbMetadataEnabled }
+    )
 
     val playerEngine = PlayerEngineManager(
         context = application,
@@ -495,6 +505,7 @@ class NocturneViewModel @JvmOverloads constructor(
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
     private var mediaStoreDebounceJob: Job? = null
+    private var tmdbEnrichmentJob: Job? = null
     private var emptyFolderExitJob: Job? = null
     private var folderPrewarmJob: Job? = null
     private var hasPrewarmedStartupFolders: Boolean = false
@@ -776,6 +787,7 @@ class NocturneViewModel @JvmOverloads constructor(
             isInitialScanComplete = true
             _isInitialScanComplete.value = true
         }
+        startTmdbMetadataEnrichment(pending)
     }
 
     fun dismissManageStoragePermissionDialog() {
@@ -1090,6 +1102,7 @@ class NocturneViewModel @JvmOverloads constructor(
                     isInitialScanComplete = true
                     _isInitialScanComplete.value = true
                 }
+                startTmdbMetadataEnrichment(scanned)
             }
         }
     }
@@ -1109,6 +1122,7 @@ class NocturneViewModel @JvmOverloads constructor(
                 isInitialScanComplete = true
                 _isInitialScanComplete.value = true
             }
+            startTmdbMetadataEnrichment(scanned)
             delay(180L)
             _isRefreshing.value = false
         }
@@ -1123,8 +1137,107 @@ class NocturneViewModel @JvmOverloads constructor(
         previous.forEach { item -> previousByUri[item.uri.toString()] = item }
         return scanned.map { fresh ->
             val existing = previousByUri[fresh.uri.toString()]
-            if (existing != null && existing == fresh) existing else fresh
+            if (existing != null) {
+                // Keep already-enriched metadata across rescans so unchanged items stay identical.
+                val merged = if (fresh.tmdb == null && existing.tmdb != null) {
+                    fresh.copy(tmdb = existing.tmdb)
+                } else {
+                    fresh
+                }
+                if (existing == merged) existing else merged
+            } else {
+                fresh
+            }
         }
+    }
+
+    /**
+     * Starts (or restarts) background TMDB enrichment for a scan snapshot.
+     *
+     * Public local videos are already published, so the library is never blocked by the
+     * network. The opt-in is checked again inside the repository, so turning it off takes
+     * effect on the next pass.
+     */
+    private fun startTmdbMetadataEnrichment(videos: List<VideoItem>) {
+        tmdbEnrichmentJob?.cancel()
+        if (videos.isEmpty() || !prefs.tmdbMetadataEnabled) {
+            tmdbEnrichmentJob = null
+            return
+        }
+        val isEligible = buildTmdbEligibilityPredicate()
+        tmdbEnrichmentJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                tmdbMetadataRepository.loadCache()
+                val cached = tmdbMetadataRepository.cachedMetadataMap(videos, isEligible)
+                if (cached.isNotEmpty()) {
+                    withContext(Dispatchers.Main) {
+                        mergeTmdbMetadata(cached)
+                    }
+                }
+                tmdbMetadataRepository.enrich(videos, isEligible) { updates ->
+                    // Marshalled to the main thread so library regrouping stays serialized.
+                    viewModelScope.launch {
+                        mergeTmdbMetadata(updates)
+                    }
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                // Metadata is decorative: never let enrichment break the library.
+            }
+        }
+    }
+
+    /**
+     * Snapshot of everything that must never reach TMDB: vault items and vault paths,
+     * hidden/deleted local URIs, plus stream and external-intent entries.
+     */
+    private fun buildTmdbEligibilityPredicate(): (VideoItem) -> Boolean {
+        val vaultEntries = prefs.getVaultMediaEntries()
+        val excluded = HashSet<String>(vaultEntries.size * 2 + 8)
+        for (entry in vaultEntries) {
+            if (entry.originalUriString.isNotBlank()) excluded.add(entry.originalUriString)
+            if (entry.originalPath.isNotBlank()) excluded.add(entry.originalPath)
+            if (entry.vaultFilePath.isNotBlank()) excluded.add(entry.vaultFilePath)
+        }
+        excluded.addAll(_lockedVaultUris.value)
+        excluded.addAll(prefs.vaultHiddenUris)
+        excluded.addAll(prefs.deletedVideoUris)
+
+        return { video ->
+            val uriString = video.uri.toString()
+            val scheme = video.uri.scheme?.lowercase(Locale.US)
+            !video.isSampleStream &&
+                !video.isExternalIntent &&
+                (scheme == null || scheme == "content" || scheme == "file") &&
+                !uriString.startsWith("http://", ignoreCase = true) &&
+                !uriString.startsWith("https://", ignoreCase = true) &&
+                uriString !in excluded &&
+                video.path !in excluded &&
+                !OnyxVaultHeaderLock.isVaultPath(uriString) &&
+                !OnyxVaultHeaderLock.isVaultPath(video.path)
+        }
+    }
+
+    private fun mergeTmdbMetadata(updates: Map<String, TmdbMetadata>) {
+        if (updates.isEmpty() || !prefs.tmdbMetadataEnabled) return
+        val current = _rawScannedVideos.value
+        if (current.isEmpty()) return
+
+        var changed = false
+        val updated = current.map { video ->
+            val metadata = updates[video.uri.toString()]
+            if (metadata != null && video.tmdb != metadata) {
+                changed = true
+                video.copy(tmdb = metadata)
+            } else {
+                video
+            }
+        }
+        if (!changed) return
+
+        _rawScannedVideos.value = updated
+        applySortingAndGrouping(updated, deferEmptyFolderExit = true)
     }
 
     private fun syncLibraryDiffInBackground() {
@@ -1139,6 +1252,7 @@ class NocturneViewModel @JvmOverloads constructor(
             if (merged != _rawScannedVideos.value) {
                 _rawScannedVideos.value = merged
                 applySortingAndGrouping(merged, deferEmptyFolderExit = true)
+                startTmdbMetadataEnrichment(merged)
             }
         }
     }
@@ -1159,6 +1273,7 @@ class NocturneViewModel @JvmOverloads constructor(
             if (merged != _rawScannedVideos.value) {
                 _rawScannedVideos.value = merged
                 applySortingAndGrouping(merged, deferEmptyFolderExit = true)
+                startTmdbMetadataEnrichment(merged)
             }
         }
     }
@@ -5630,6 +5745,7 @@ class NocturneViewModel @JvmOverloads constructor(
     override fun onCleared() {
         super.onCleared()
         updateDownloadJob?.cancel()
+        tmdbEnrichmentJob?.cancel()
         closeDedicatedSystemPipIfActive(pausePlayback = true)
         dismissCustomResizablePopup(restoreToFullscreen = false, pauseIfConfigured = false)
         if (!isExternalPlayerOnly) {

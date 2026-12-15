@@ -1204,6 +1204,7 @@ data class VideoItem(
     val mimeType: String = "video/mp4",
     val plotsummary: String? = null,
     val posterUrl: String? = null,
+    val tmdb: TmdbMetadata? = null,
     val lastPositionMs: Long = 0L,
     val watchCount: Int = 0,
     val lastPlayedTimestamp: Long = 0L,

@@ -94,6 +94,49 @@ android {
       .replace("\\", "\\\\")
       .replace("\"", "\\\"")
     buildConfigField("String", osBaseUrlName, "\"$escapedOpenSubtitlesBaseUrl\"")
+
+    // TMDB v3 API key.
+    // This is TMDB's public client identifier for direct client requests: it is NOT a secret
+    // and NOT a Bearer read-access token. It may appear in an APK or in network traffic.
+    // It is still never hardcoded in source: configure TMDB_API_KEY via the environment,
+    // a Gradle property, local.properties or .env. When unset, metadata lookups stay disabled
+    // and the app works normally.
+    val tmdbApiKeyName = listOf("TMDB", "API", "KEY").joinToString("_")
+    val tmdbApiKey = run {
+      val fromEnv = System.getenv(tmdbApiKeyName)?.trim().orEmpty()
+      val fromProp = (project.findProperty(tmdbApiKeyName) as? String)?.trim().orEmpty()
+      if (fromEnv.isNotEmpty()) {
+        fromEnv
+      } else if (fromProp.isNotEmpty()) {
+        fromProp
+      } else {
+        val fromLocalProps = rootProject.file("local.properties").takeIf { it.isFile }?.let { propsFile ->
+          Properties().apply {
+            propsFile.inputStream().use { load(it) }
+          }.getProperty(tmdbApiKeyName)?.trim().orEmpty()
+        }.orEmpty()
+        if (fromLocalProps.isNotEmpty()) {
+          fromLocalProps
+        } else {
+          rootProject.file(".env").takeIf { it.isFile }?.let { envFile ->
+            Properties().apply {
+              envFile.inputStream().use { load(it) }
+            }.getProperty(tmdbApiKeyName)?.trim()
+              ?.removeSurrounding("\"")
+              ?.removeSurrounding("'")
+              .orEmpty()
+          }.orEmpty()
+        }
+      }
+    }
+    val escapedTmdbApiKey = tmdbApiKey
+      .replace("\r", "")
+      .replace("\n", "")
+      .trim()
+      .filter { it >= ' ' && it != '\u007F' }
+      .replace("\\", "\\\\")
+      .replace("\"", "\\\"")
+    buildConfigField("String", tmdbApiKeyName, "\"$escapedTmdbApiKey\"")
   }
 
   signingConfigs {
@@ -145,6 +188,7 @@ secrets {
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
   ignoreList.add(listOf("OPENSUBTITLES", "API", "KEY").joinToString("_"))
   ignoreList.add(listOf("OPENSUBTITLES", "BASE", "URL").joinToString("_"))
+  ignoreList.add(listOf("TMDB", "API", "KEY").joinToString("_"))
 }
 
 dependencies {

@@ -123,6 +123,16 @@ class NocturnePrefs(context: Context) {
             prefs.edit().putString(KEY_VIEW_MODE, value.name).apply()
         }
 
+    /**
+     * User-facing opt-in for online TMDB metadata lookups. Defaults to off so no local file
+     * name leaves the device until the user explicitly enables it.
+     */
+    var tmdbMetadataEnabled: Boolean
+        get() = prefs.getBoolean(KEY_TMDB_METADATA_ENABLED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_TMDB_METADATA_ENABLED, value).apply()
+        }
+
     var layoutMode: LayoutMode
         get() {
             val raw = prefs.getString(KEY_LAYOUT_MODE, LayoutMode.LIST.name)
@@ -2213,6 +2223,7 @@ class NocturnePrefs(context: Context) {
         private const val KEY_ACTIVE_PLAYER_POSITION_MS = "active_player_position_ms"
         private const val KEY_EXTERNAL_POS_LRU_ORDER = "onyx_ext_pos_lru_order_v1"
         private const val KEY_AUTO_CHECK_UPDATES = "onyx_auto_check_updates_v1"
+        private const val KEY_TMDB_METADATA_ENABLED = "onyx_tmdb_metadata_enabled_v1"
         private const val KEY_IGNORED_NOTICE_IDS = "onyx_ignored_notice_ids_v1"
         internal const val MAX_EXTERNAL_FALLBACK_POSITIONS = 50
 
