@@ -97,25 +97,25 @@ class UiThemesScrollCrashTest {
             composeRule.waitForIdle()
 
             // Scroll all the way to the very bottom of UI & Themes for list-density coverage.
-            composeRule.onNodeWithTag("ui_themes_sub_screen")
+            composeRule.onNodeWithTag("ui_themes_sub_screen", useUnmergedTree = true)
                 .performScrollToNode(hasTestTag("list_density_compact"))
             composeRule.waitForIdle()
 
             // Glass style and glow now live in the dedicated VISUAL STYLING sub-screen.
-            composeRule.onNodeWithTag("ui_themes_sub_screen")
+            composeRule.onNodeWithTag("ui_themes_sub_screen", useUnmergedTree = true)
                 .performScrollToNode(hasTestTag("setting_visual_styling_button"))
             composeRule.onNodeWithTag("setting_visual_styling_button").performClick()
             composeRule.waitForIdle()
 
             // Scroll the visual styling screen to the border glow slider.
-            composeRule.onNodeWithTag("visual_styling_sub_screen")
+            composeRule.onNodeWithTag("visual_styling_sub_screen", useUnmergedTree = true)
                 .performScrollToNode(hasTestTag("slider_glass_border_glow"))
             composeRule.waitForIdle()
 
             // Select every single one of the 7 Glass Surface Styles
             HudGlassStyle.entries.forEach { style ->
                 val chipTag = "glass_style_${style.name.lowercase()}"
-                composeRule.onNodeWithTag("visual_styling_sub_screen")
+                composeRule.onNodeWithTag("visual_styling_sub_screen", useUnmergedTree = true)
                     .performScrollToNode(hasTestTag(chipTag))
                 composeRule.onNodeWithTag(chipTag).performClick()
                 composeRule.waitForIdle()
