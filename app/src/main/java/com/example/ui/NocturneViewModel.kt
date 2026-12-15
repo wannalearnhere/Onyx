@@ -1203,10 +1203,11 @@ class NocturneViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Snapshot of everything that must never reach TMDB: vault items and vault paths,
-     * hidden/deleted local URIs, plus stream and external-intent entries.
+     * Everything that must never be persisted in a library snapshot or sent to TMDB:
+     * vault original/vault URIs and paths, locked vault URIs, hidden vault URIs, and
+     * user-deleted URIs.
      */
-    private fun buildTmdbEligibilityPredicate(): (VideoItem) -> Boolean {
+    internal fun collectSnapshotPrivateUris(): Set<String> {
         val vaultEntries = prefs.getVaultMediaEntries()
         val excluded = HashSet<String>(vaultEntries.size * 2 + 8)
         for (entry in vaultEntries) {
@@ -1217,6 +1218,15 @@ class NocturneViewModel @JvmOverloads constructor(
         excluded.addAll(_lockedVaultUris.value)
         excluded.addAll(prefs.vaultHiddenUris)
         excluded.addAll(prefs.deletedVideoUris)
+        return excluded
+    }
+
+    /**
+     * Snapshot of everything that must never reach TMDB: vault items and vault paths,
+     * hidden/deleted local URIs, plus stream and external-intent entries.
+     */
+    private fun buildTmdbEligibilityPredicate(): (VideoItem) -> Boolean {
+        val excluded = collectSnapshotPrivateUris()
 
         return { video ->
             val uriString = video.uri.toString()
@@ -1288,9 +1298,13 @@ class NocturneViewModel @JvmOverloads constructor(
         }
     }
 
-    private fun refreshSavedMetadataOnItems() {
+    /**
+     * Re-applies persisted playback metadata (progress, watch counts, custom titles and the
+     * current new-tag threshold) to a raw library list without touching any Compose state.
+     */
+    internal fun hydrateSavedMetadata(videos: List<VideoItem>): List<VideoItem> {
         val thresholdSec = _globalSettings.value.newTagPeriod.durationSeconds
-        val updatedRaw = _rawScannedVideos.value.map { video ->
+        return videos.map { video ->
             val saved = prefs.getVideoProgress(video.uri.toString())
             val customTitle = prefs.getCustomVideoTitle(video.uri.toString()) ?: video.title
             if (saved != null) {
@@ -1314,6 +1328,10 @@ class NocturneViewModel @JvmOverloads constructor(
                 )
             }
         }
+    }
+
+    private fun refreshSavedMetadataOnItems() {
+        val updatedRaw = hydrateSavedMetadata(_rawScannedVideos.value)
         _rawScannedVideos.value = updatedRaw
         applySortingAndGrouping(updatedRaw)
         _totalWatchedMinutes.value = (prefs.totalWatchedMs / 60_000L).toInt()
