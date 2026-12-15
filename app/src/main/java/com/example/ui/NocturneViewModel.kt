@@ -44,6 +44,7 @@ import com.example.data.TmdbClient
 import com.example.data.TmdbMetadataCache
 import com.example.data.TmdbMetadataRepository
 import com.example.data.VideoLibraryScanner
+import com.example.diagnostics.LibraryScanMetrics
 import com.example.model.AspectRatioMode
 import com.example.model.BackgroundPipBehavior
 import com.example.model.BottomTab
@@ -1079,6 +1080,23 @@ class NocturneViewModel @JvmOverloads constructor(
         return base
     }
 
+    /**
+     * Phase 0 instrumentation: measures the MediaStore pass without logging file names, folder
+     * names, URIs or paths. The IO dispatch matches the pre-instrumentation call sites.
+     */
+    private suspend fun scanLibraryMeasured(trigger: String): List<VideoItem> {
+        val startedAtElapsedMs = LibraryScanMetrics.begin()
+        val scanned = withContext(Dispatchers.IO) {
+            scanner.scanFullLibrary()
+        }
+        try {
+            LibraryScanMetrics.record(trigger, startedAtElapsedMs, scanned.size)
+        } catch (_: Exception) {
+            // Diagnostics must never turn a completed scan into a failed refresh.
+        }
+        return scanned
+    }
+
     fun refreshLibrary() {
         if (_rawScannedVideos.value.isEmpty() && !isSplashVisible) {
             _isScanning.value = true
@@ -1088,9 +1106,7 @@ class NocturneViewModel @JvmOverloads constructor(
             _hasStoragePermission.value = granted
             hasCheckedPermissions = true
             _hasCheckedPermissions.value = true
-            val scanned = withContext(Dispatchers.IO) {
-                scanner.scanFullLibrary()
-            }
+            val scanned = scanLibraryMeasured("refresh")
             if (isSplashVisible) {
                 pendingSplashScannedVideos = scanned
             } else {
@@ -1112,9 +1128,7 @@ class NocturneViewModel @JvmOverloads constructor(
             _isRefreshing.value = true
             val granted = checkVideoPermission(getApplication())
             _hasStoragePermission.value = granted
-            val scanned = withContext(Dispatchers.IO) {
-                scanner.scanFullLibrary()
-            }
+            val scanned = scanLibraryMeasured("pull_refresh")
             _rawScannedVideos.value = scanned
             _customStreamEntries.value = prefs.getCustomStreams()
             applySortingAndGrouping(scanned)
@@ -1245,9 +1259,7 @@ class NocturneViewModel @JvmOverloads constructor(
             val granted = checkVideoPermission(getApplication())
             _hasStoragePermission.value = granted
             if (!granted) return@launch
-            val scanned = withContext(Dispatchers.IO) {
-                scanner.scanFullLibrary()
-            }
+            val scanned = scanLibraryMeasured("media_store_diff")
             val merged = mergeScannedVideosPreservingUnchanged(_rawScannedVideos.value, scanned)
             if (merged != _rawScannedVideos.value) {
                 _rawScannedVideos.value = merged
@@ -1266,9 +1278,7 @@ class NocturneViewModel @JvmOverloads constructor(
             val granted = checkVideoPermission(getApplication())
             _hasStoragePermission.value = granted
             if (!granted) return@launch
-            val scanned = withContext(Dispatchers.IO) {
-                scanner.scanFullLibrary()
-            }
+            val scanned = scanLibraryMeasured("media_store")
             val merged = mergeScannedVideosPreservingUnchanged(_rawScannedVideos.value, scanned)
             if (merged != _rawScannedVideos.value) {
                 _rawScannedVideos.value = merged
