@@ -173,7 +173,7 @@ class LibrarySnapshotStore(
                 "ageMs=${(clock() - snapshot.savedAtMs).coerceAtLeast(0L)} " +
                 "loadMs=${android.os.SystemClock.elapsedRealtime() - startedAtMs}"
         )
-        snapshot
+        return snapshot
     }
 
     /**
