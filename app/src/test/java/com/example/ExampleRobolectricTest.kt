@@ -162,7 +162,8 @@ class ExampleRobolectricTest {
             volumeSwipeEnabled = true,
             brightnessSwipeEnabled = false,
             horizontalSeekEnabled = true,
-            pinchZoomPanEnabled = true,
+            pinchZoomEnabled = true,
+            pinchZoomAndPanEnabled = true,
             hudAutoHideDelay = HudAutoHideDelay.FIVE_SEC,
             doubleTapBackToExit = true
         )
