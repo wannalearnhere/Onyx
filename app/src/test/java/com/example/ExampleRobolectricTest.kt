@@ -601,9 +601,9 @@ class ExampleRobolectricTest {
         assertEquals(0f, batterySaverSelection.preferredRefreshRate, 0.01f)
         assertEquals(60f, batterySaverSelection.detectedRefreshRateHz, 0.01f)
 
-        // 4. RAM-proportional thumbnail cache sizing (1/10th heap clamped to 8MB..64MB)
-        assertEquals(8 * 1024, com.example.data.computeThumbnailCacheSizeKb(32L * 1024L * 1024L))
-        assertEquals(26_214, com.example.data.computeThumbnailCacheSizeKb(256L * 1024L * 1024L))
+        // 4. RAM-proportional thumbnail cache sizing (12% of heap clamped to 12MB..64MB)
+        assertEquals(12 * 1024, com.example.data.computeThumbnailCacheSizeKb(32L * 1024L * 1024L))
+        assertEquals(31_457, com.example.data.computeThumbnailCacheSizeKb(256L * 1024L * 1024L))
         assertEquals(64 * 1024, com.example.data.computeThumbnailCacheSizeKb(1024L * 1024L * 1024L))
 
         // 5. Adaptive timeline poll cadence: 32ms on 120Hz–165Hz, 50ms on 60Hz–90Hz
